@@ -139,7 +139,10 @@ M.BANOR.forEach((b, i) => {
         provade++;
         let vantat;
         if (b.regel === 'produkt') {
-          vantat = v >= 1 && varde * v <= b.mal && b.mal % (varde * v) === 0;
+          // ⭐ Delbarhetskravet är BORTA ur kanAta sedan 2026-08-26: en faktor
+          //   som inte delar målet är tillåten att äta. Kravet lever kvar som
+          //   `bevararMal`, och provas i §10.
+          vantat = v >= 1 && varde * v <= b.mal;
         } else {
           const fore = b.mal - varde, efter = b.mal - (varde + v);
           vantat = v !== 0 && fore !== 0 &&
@@ -310,38 +313,60 @@ check('tolken avvisar skräp', evalUttryck('3y + 1', 2) === null);
   check('tillväxt = talets belopp', M.tillvaxt(t, 7) === 7 && M.tillvaxt(t, -7) === 7);
 }
 
-// ── 8. ⭐ DÖDLÄGESPROVET — hela rundor med bara fem brickor på planen ────────
+// ── 8. ⭐⭐ DÖDLÄGESPROVET — hela rundor med bara fem brickor på planen ──────
+//
+// ⚠ INVARIANTEN ÄR OMFORMULERAD sedan multiplikationsvärlden började släppa
+//   igenom fel faktorer. Förr: «det finns alltid ett tal som går att äta». Nu:
+//   «SÅ LÄNGE MÅLET ÄR NÅBART finns alltid ett tal som leder dit». Har spelaren
+//   själv gjort målet omöjligt är dödläge det rätta utfallet.
+//
+// Därför spelar provet med två sorters spelare:
+//   KLOKA   — äter bara tal som bevarar målet. De ska ALLTID klara banan, och
+//             aldrig möta ett dödläge.
+//   SLARVIGA— äter vad som helst som är tillåtet. De får förlora målet, men
+//             aldrig hamna i dödläge medan målet fortfarande var nåbart.
 {
   const BRICKOR = 5, RUNDOR_PER_BANA = 220;
-  const strategier = {
+  const kloka = {
     slumpad: (m, r) => m[Math.floor(r() * m.length)],
     girig: (m) => m.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a)),
     forsiktig: (m) => m.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a))
   };
   let dodlagen = 0, ejKlara = 0, facitfel = 0, rundor = 0, drag = 0;
+  // slarviga:
+  let slarvSpelade = 0, slarvKlarade = 0, slarvForloradeMal = 0, brutenInvariant = 0;
 
-  Object.keys(strategier).forEach((namn) => {
+  function spela(i, r, valjare, slarvig) {
+    const b = M.BANOR[i];
+    let t = M.nyBana(i, r);
+    let plan = M.nyaBrickor(t, BRICKOR, r);
+    let varv = 0, tapptMal = false;
+    while (!M.arKlar(t) && varv++ < 600) {
+      // ⭐ Invarianten: medan målet är nåbart MÅSTE ett rätt val ligga framme.
+      if (M.pastVag(t) && !plan.some((v) => M.bevararMal(t, v))) { brutenInvariant++; break; }
+      const mojliga = plan.filter((v) => (slarvig ? M.kanAta(t, v) : M.bevararMal(t, v)));
+      if (!mojliga.length) { if (!slarvig || M.pastVag(t)) dodlagen++; break; }
+      const val = valjare(mojliga, r);
+      const idx = plan.indexOf(val);
+      const ovriga = plan.slice(0, idx).concat(plan.slice(idx + 1));
+      const res = M.ata(t, val, r);
+      drag++;
+      if (res.status === 'sprack') { dodlagen++; break; }
+      t = res.tillstand;
+      if (!M.pastVag(t)) tapptMal = true;
+      plan = ovriga.concat([M.ersattBricka(t, ovriga, r)]);
+    }
+    return { t, klar: M.arKlar(t), tapptMal, bana: b };
+  }
+
+  Object.keys(kloka).forEach((namn) => {
     M.BANOR.forEach((b, i) => {
       for (let n = 0; n < RUNDOR_PER_BANA; n++) {
-        const r = M.rng(1000 * i + n + namn.length * 77777);
-        let t = M.nyBana(i, r);
-        let plan = M.nyaBrickor(t, BRICKOR, r);
-        let varv = 0;
         rundor++;
-        while (!M.arKlar(t) && varv++ < 600) {
-          if (!M.finnsDrag(t, plan)) { dodlagen++; break; }     // ⭐ invarianten
-          const mojliga = plan.filter((v) => M.kanAta(t, v));
-          const val = strategier[namn](mojliga, r);
-          const idx = plan.indexOf(val);
-          const ovriga = plan.slice(0, idx).concat(plan.slice(idx + 1));
-          const res = M.ata(t, val, r);
-          drag++;
-          if (res.status === 'sprack') { dodlagen++; break; }
-          t = res.tillstand;
-          plan = ovriga.concat([M.ersattBricka(t, ovriga, r)]);
-        }
-        if (!M.arKlar(t)) { ejKlara++; continue; }
+        const ut = spela(i, M.rng(1000 * i + n + namn.length * 77777), kloka[namn], false);
+        if (!ut.klar) { ejKlara++; continue; }
         // ── oberoende kontrollräkning av det som faktiskt åts ──
+        const t = ut.t;
         let facit;
         if (t.regel === 'produkt') facit = t.atna.reduce((a, v) => a * v, b.start);
         else if (t.regel === 'ekvation') facit = t.atna.length;
@@ -350,10 +375,33 @@ check('tolken avvisar skräp', evalUttryck('3y + 1', 2) === null);
       }
     });
   });
-  check('inga dödlägen', dodlagen === 0, `${dodlagen} av ${rundor} rundor`);
-  check('alla rundor gick att klara', ejKlara === 0, `${ejKlara} av ${rundor} fastnade`);
+  check('kloka spelare möter aldrig dödläge', dodlagen === 0, `${dodlagen} av ${rundor} rundor`);
+  check('kloka spelare klarar alltid banan', ejKlara === 0, `${ejKlara} av ${rundor} fastnade`);
   check('de ätna talen ger målet (oberoende omräkning)', facitfel === 0, `${facitfel} avvikelser`);
   check('provet spelade brett', rundor >= 7000 && drag > 30000, `${rundor} rundor, ${drag} drag`);
+
+  // ── slarviga spelare: får förlora målet, men invarianten måste hålla ──
+  M.BANOR.forEach((b, i) => {
+    for (let n = 0; n < 300; n++) {
+      slarvSpelade++;
+      const ut = spela(i, M.rng(555000 + 1000 * i + n), kloka.slumpad, true);
+      if (ut.klar) slarvKlarade++;
+      if (ut.tapptMal) slarvForloradeMal++;
+    }
+  });
+  check('invarianten håller även för slarviga spelare', brutenInvariant === 0,
+    `${brutenInvariant} brott`);
+  check('slarviga spelare förlorar ibland målet', slarvForloradeMal > 100,
+    `${slarvForloradeMal} av ${slarvSpelade}`);
+  check('slarviga spelare klarar ibland ändå', slarvKlarade > 100,
+    `${slarvKlarade} av ${slarvSpelade}`);
+  // ⚠ Bara produktvärlden kan förlora målet — kontrollerat, inte antaget.
+  let icke = 0;
+  M.BANOR.forEach((b, i) => {
+    if (b.regel === 'produkt') return;
+    for (let n = 0; n < 60; n++) if (spela(i, M.rng(9000 + 1000 * i + n), kloka.slumpad, true).tapptMal) icke++;
+  });
+  check('bara multiplikationsvärlden kan förlora målet', icke === 0, `${icke} fall`);
 }
 
 // ── 9. lösbarhetsgrinden i sig ───────────────────────────────────────────────
@@ -369,14 +417,85 @@ check('tolken avvisar skräp', evalUttryck('3y + 1', 2) === null);
   check('grinden lämnar en lösbar plan ifred',
     M.sakraLosbarhet(t, [9, 1, 8], r).join() === '9,1,8');
   const p = M.nyBana(3, r);                                     // produkt, mål 36
-  check('produkt: inget drag bland icke-delare', !M.finnsDrag(p, [5, 7]));
-  check('produkt: grinden skapar ett drag', M.finnsDrag(p, M.sakraLosbarhet(p, [5, 7], r)));
+  // ⚠ Icke-delare GÅR numera att äta — de leder bara ingenstans. Grinden mäts
+  //   därför på om den lägger fram ett tal som BEVARAR målet, inte på om något
+  //   alls går att äta. (Provet mätte den gamla regeln fram till 2026-08-26.)
+  check('produkt: icke-delare går att äta', M.finnsDrag(p, [5, 7]));
+  check('produkt: men ingen av dem bevarar målet', ![5, 7].some((v) => M.bevararMal(p, v)));
+  check('produkt: grinden lägger fram ett rätt val',
+    M.sakraLosbarhet(p, [5, 7], r).some((v) => M.bevararMal(p, v)));
   const neg = M.nyBana(6, r);                                   // negativa, 24 → 0
   check('negativa: att öka för bort från målet', !M.kanAta(neg, 3));
   check('negativa: att minska går bra', M.kanAta(neg, -9));
   check('negativa: för stort steg passerar målet',
     !M.kanAta(Object.assign({}, neg, { varde: 4 }), -9));
   check('ersättning bär vägen när planen är död', M.kanAta(t, M.ersattBricka(t, [7, 8, 9], r)));
+}
+
+// ── 10. ⭐⭐ FEL FAKTOR ÄR TILLÅTEN, TYST OCH IRREVERSIBEL ───────────────────
+// Simons ändring 2026-08-26: «jag vill att man ska kunna plocka upp en 7 eller 8
+// trots att de inte kan multipliceras till 36 — man ska åka runt och tänka fan
+// också, nu blev det fel.» Delbarhetskravet flyttade från kanAta till bevararMal.
+{
+  const r = M.rng(7);
+  const t = M.nyBana(3, r);                                  // produkt, mål 36
+  check('36-banan startar på 1', t.varde === 1 && t.mal === 36);
+
+  // en 7:a går att äta, men leder ingenstans
+  check('7 får ätas mot 36', M.kanAta(t, 7));
+  check('7 bevarar inte målet', !M.bevararMal(t, 7));
+  check('6 bevarar målet', M.bevararMal(t, 6));
+  check('målet är nåbart vid start', M.pastVag(t));
+
+  const e = M.ata(t, 7, r);
+  check('att äta 7 spräcker inte', e.status === 'fortsatt');
+  check('värdet blir 7', e.tillstand.varde === 7);
+  check('⭐ målet är nu förlorat', !M.pastVag(e.tillstand));
+  check('men spelet fortsätter — 2 går att äta', M.kanAta(e.tillstand, 2));
+  check('6 spräcker nu (7·6 = 42 > 36)', !M.kanAta(e.tillstand, 6));
+
+  // ⚠ Grinden slutar garantera när målet är förlorat — det är hela poängen.
+  const dodPlan = [9, 9, 9, 9, 9];
+  check('grinden räddar inte den som förlorat målet',
+    M.sakraLosbarhet(e.tillstand, dodPlan, r).join() === dodPlan.join());
+  check('...och ersättningen gör det inte heller',
+    M.BANOR[3].valorer.indexOf(M.ersattBricka(e.tillstand, dodPlan, r)) >= 0);
+
+  // vägen tar slut av sig själv
+  let x = e.tillstand, steg = 0;
+  while (M.atbaraValorer(x).length && steg++ < 20) {
+    x = M.ata(x, Math.max.apply(null, M.atbaraValorer(x)), r).tillstand;
+  }
+  check('⭐ vägen tar slut utan att målet nås', !M.arKlar(x) && M.atbaraValorer(x).length === 0,
+    `hamnade på ${x.varde} av ${x.mal}`);
+  check('spelaren hann göra flera drag först', x.atna.length >= 2, JSON.stringify(x.atna));
+
+  // ⚠ Den gamla regeln lever kvar — oförändrad — som bevararMal.
+  let avvik = 0, provade = 0;
+  M.BANOR.forEach((b, i) => {
+    if (b.regel !== 'produkt') return;
+    const grund = M.nyBana(i, r);
+    for (let d = 1; d <= b.mal; d++) {
+      if (b.mal % d !== 0) continue;
+      const st = Object.assign({}, grund, { varde: d });
+      for (let v = 1; v <= 14; v++) {
+        provade++;
+        const gamlaRegeln = d * v <= b.mal && b.mal % (d * v) === 0;
+        if (M.bevararMal(st, v) !== gamlaRegeln) avvik++;
+      }
+    }
+  });
+  check('bevararMal ÄR den gamla produktregeln', avvik === 0, `${avvik} av ${provade}`);
+
+  // summa- och ekvationsvärldarna kan aldrig förlora målet
+  check('summa: målet alltid nåbart',
+    M.BANOR.every((b, i) => b.regel !== 'summa' || M.pastVag(M.nyBana(i, r))));
+  const s21 = M.nyBana(0, r);
+  check('summa: bevararMal = kanAta',
+    [1,2,3,5,9,21,22,-3].every((v) => M.bevararMal(s21, v) === M.kanAta(s21, v)));
+  const ekv = M.nyBana(9, r);
+  check('ekvation: bevararMal = kanAta',
+    [ekv.ekvation.svar, 1, 99].every((v) => M.bevararMal(ekv, v) === M.kanAta(ekv, v)));
 }
 
 console.log('─'.repeat(60));

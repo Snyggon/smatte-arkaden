@@ -190,9 +190,12 @@
         this.txtMal.setPosition(28 + this.txtVarde.width + 14, 78);
         this.txtMal.setText((t.regel === 'produkt' ? '× till ' : 'av ') +
           (t.mal < 0 ? '−' + Math.abs(t.mal) : t.mal));
-        this.txtHoger.setText(t.atna
-          .map((v, i) => (v < 0 ? (i ? '− ' : '−') + Math.abs(v) : (i ? '+ ' : '') + v))
-          .join(t.regel === 'produkt' ? ' · ' : ' '));
+        // ⚠ Räkneteckent hör bara till summan. I produktvärlden är separatorn
+        //   redan «·», och att lägga till ett plus där gav «4 · + 7».
+        this.txtHoger.setText(t.regel === 'produkt'
+          ? t.atna.join(' · ')
+          : t.atna.map((v, i) => (v < 0 ? (i ? '− ' : '−') + Math.abs(v)
+                                        : (i ? '+ ' : '') + v)).join(' '));
         // Nära målet färgas siffran — spänning, inte hjälp: den säger hur långt
         // masken kommit, aldrig vilken bricka som är farlig.
         const kvar = Math.abs(M.aterstod(t));
@@ -488,17 +491,36 @@
       const nyttVarde = M.ersattBricka(this.t, ovriga, this.r);
       const ruta = this.ledigRuta(this.brickor);
       if (ruta) this.brickor.push({ x: ruta.x, y: ruta.y, varde: nyttVarde });
+
+      this.kollaVagenSlut();
+    }
+
+    /**
+     * ⭐ Rundan tar slut när inget tal längre går att äta.
+     *
+     * Det kan bara hända i multiplikationsvärlden, och bara efter att spelaren
+     * själv ätit en faktor som inte delar målet. Så länge målet är nåbart
+     * garanterar `sakraLosbarhet` att det ligger ett rätt val på planen — så
+     * «inget att äta» BETYDER «du gjorde målet omöjligt en stund sedan».
+     *
+     * ⚠ Spelet sa ingenting när felet begicks, med flit: hela poängen är att
+     *   du ska hinna åka runt och komma på det själv. Men när det tar slut ska
+     *   texten vara ärlig om varför.
+     */
+    kollaVagenSlut() {
+      if (this.lage !== 'spelar') return;
+      if (M.finnsDrag(this.t, this.brickor.map((b) => b.varde))) return;
+      this.doden('Från ' + this.t.varde + ' finns ingen väg till ' + this.t.mal);
     }
 
     /** Dödsorsaken ska säga exakt vad som gick fel — aldrig bara «fel». */
     forklaraSprack(v) {
       const t = this.t;
       if (t.regel === 'ekvation') return 'x är inte ' + v + ' i   ' + t.ekvation.text;
-      if (t.regel === 'produkt') {
-        return t.varde * v > t.mal
-          ? t.varde + ' × ' + v + ' > ' + t.mal
-          : v + ' delar inte ' + t.mal;
-      }
+      // ⚠ I produktvärlden går det bara att spricka av ÖVERSKOTT numera. En
+      //   faktor som inte delar målet är tillåten och tyst — den straffar sig
+      //   själv senare, via kollaVagenSlut().
+      if (t.regel === 'produkt') return t.varde + ' × ' + v + ' = ' + (t.varde * v) + ', förbi ' + t.mal;
       const efter = t.varde + v;
       const passerat = Math.sign(t.mal - efter) !== Math.sign(t.mal - t.varde) && efter !== t.mal;
       const tecken = v < 0 ? ' − ' + Math.abs(v) : ' + ' + v;

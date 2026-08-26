@@ -51,14 +51,25 @@ spricker den. Klarar du tre banor öppnas nästa värld.
 | Värld | Banor | Regeln |
 |---|---|---|
 | **1 Addition** | 21 · 30 · 45 | Summan får inte överstiga målet |
-| **2 Multiplikation** | 36 · 72 · 144 | Produkten måste förbli en **delare** av målet |
+| **2 Multiplikation** | 36 · 72 · 144 | Produkten får inte överstiga målet — men **fel faktor är tillåten** |
 | **3 Negativa tal** | 24 → 0 · 0 → −12 · −18 → 7 | Varje tal måste föra dig **närmare**, aldrig förbi |
 | **4 Ekvationer** | ax + b = c · x på båda sidor · parenteser | Lös ekvationen och **ät upp x** |
 
 - **Maskens längd är dess värde.** Äter den 7 växer den 7 segment, och varje tal
   lägger ett eget färgband i kroppen — bakåt längs masken ligger hela räkningen.
-- **I produktbanorna spräcker en 5:a masken fast 5 < 36**, eftersom 36 = 2²·3²
-  inte har någon femma i sig. Där sitter faktoriseringen.
+### ⭐⭐ Fel faktor är tillåten, tyst och irreversibel
+
+I multiplikationsvärlden får du äta en 7:a mot målet 36 — fast 36 = 2²·3² inte har
+någon sjua i sig och målet därmed är förlorat i samma stund. **Spelet säger
+ingenting.** Du fortsätter åka runt tills du själv tänker «fan också», och rundan
+tar slut när inget tal längre ryms under målet: *«Från 35 finns ingen väg till 36»*.
+(Simons beslut 2026-08-26: «det tror jag kan hjälpa inlärningen och fokus på nästa
+runda».)
+
+Därmed har världen **två olika sorters fel**: att äta för mycket smäller direkt
+(«9 × 9 = 81, förbi 36»), medan fel faktor är tyst. Delbarhetskravet finns kvar —
+men som `bevararMal()`, ett **råd som grinden följer**, inte en spärr som stoppar
+spelaren.
 - **Ingen markering av farliga brickor.** Att färga talen som skulle spräcka
   masken vore att räkna åt spelaren. Faran ska synas genom att tänka. Dödstexten
   säger däremot exakt varför: «18 + 9 > 21», «5 delar inte 36», «x är inte 7».
@@ -77,9 +88,13 @@ låta två snabba tryck vända den 180° in i den egna kroppen mellan två steg.
 
 ### ⭐ Två invarianter
 
-**Lösbarhet** — det måste alltid finnas minst ett tal på planen som masken får
-äta. Provsviten spelar 7 920 rundor till slut, med tre strategier och bara fem
-brickor ute åt gången, och kontrollerar invarianten vid varje enskilt drag.
+**Lösbarhet** — **så länge målet är nåbart** finns alltid ett tal på planen som
+leder dit. ⚠ Invarianten är omformulerad sedan fel faktor blev tillåten: har
+spelaren själv gjort målet omöjligt är dödläge det RÄTTA utfallet, och grinden
+rör ingenting. Provet spelar därför med två sorters spelare: **kloka** (äter bara
+tal som bevarar målet — ska alltid klara banan) och **slarviga** (äter vad som
+helst tillåtet — får förlora målet, men aldrig möta dödläge medan det var nåbart).
+7 920 + 3 600 rundor, kontrollerat vid varje enskilt drag.
 
 **Framkomlighet** — hindermönstren är **ritade, inte slumpade** (en bana man kan
 lära sig är en bana värd att spela om), och de bor i `matte.js` därför att de är
@@ -88,7 +103,7 @@ fri ruta är avskuren** — annars kan en bricka hamna där masken aldrig kommer
 
 ## Prov
 
-`node tests/talmasken.test.js` → 209 kontroller. Inget facit är författat — 7+5=12
+`node tests/talmasken.test.js` → 232 kontroller. Inget facit är författat — 7+5=12
 räknas fram — så allt verifieras maskinellt i stället för att granskas för hand.
 
 Tre prov bär tyngden: **ekvationerna löses oberoende ur texten** (egen

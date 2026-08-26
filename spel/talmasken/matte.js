@@ -13,7 +13,8 @@
  *
  * FYRA VÄRLDAR, tre banor i varje, i stigande svårighet:
  *   1. Addition       summa mot ett måltal
- *   2. Multiplikation produkten måste förbli en delare av målet
+ *   2. Multiplikation produkten får inte överstiga målet — men fel faktor är
+ *                     tillåten, tyst och irreversibel
  *   3. Negativa tal   samma avståndsregel, men nu går talen åt båda håll
  *   4. Ekvationer     lös ekvationen och ät upp x
  *
@@ -240,9 +241,18 @@
    *   inte får överstiga målet — och för negativa valörer faller regeln ut av
    *   sig själv: från −18 mot 7 duger bara positiva tal, och inte så stora att
    *   masken hoppar över.
-   * PRODUKT: produkten måste förbli en DELARE av målet. Att äta 5 när målet är
-   *   36 spräcker alltså masken trots att 5 < 36, eftersom 36 = 2²·3² inte har
-   *   någon femma i sig. Det är avsiktligt: det är där faktoriseringen sitter.
+   *
+   * ⭐⭐ PRODUKT: bara att produkten inte får ÖVERSTIGA målet.
+   *   Att äta en 7:a när målet är 36 är alltså TILLÅTET — fast 36 = 2²·3² inte
+   *   har någon sjua i sig och målet därmed är förlorat i samma stund. Spelet
+   *   säger ingenting. Du fortsätter åka runt tills du själv tänker «fan också»,
+   *   och rundan tar slut när inget tal längre ryms under målet.
+   *   (Simons beslut 2026-08-26: «det tror jag kan hjälpa inlärningen och fokus
+   *   på nästa runda».) Delbarhetskravet finns kvar — men som `bevararMal()`,
+   *   ett RÅD som grinden följer, inte en spärr som stoppar spelaren.
+   *   Därmed har multiplikationsvärlden två olika sorters fel: att äta för
+   *   mycket smäller direkt, medan fel faktor är tyst och irreversibelt.
+   *
    * EKVATION: bara ekvationens lösning går att äta. Allt annat spräcker.
    */
   function kanAta(t, v) {
@@ -250,8 +260,7 @@
     if (t.regel === 'ekvation') return v === t.ekvation.svar;
     if (t.regel === 'produkt') {
       if (v < 1) return false;
-      const ny = t.varde * v;
-      return ny <= t.mal && t.mal % ny === 0;
+      return t.varde * v <= t.mal;
     }
     if (v === 0) return false;                       // för aldrig masken framåt
     const fore = t.mal - t.varde, efter = t.mal - (t.varde + v);
@@ -298,27 +307,71 @@
     return Math.abs(v);
   }
 
+  // ── Målet: nåbart eller förlorat ──────────────────────────────────────────
+
+  /**
+   * ⭐ Leder det här talet fortfarande till målet?
+   *
+   * Detta ÄR den gamla produktregeln — men den är inte längre en spärr som
+   * stoppar spelaren, utan ett RÅD som lösbarhetsgrinden följer när den lägger
+   * ut brickor. Spelaren får göra fel; grinden ser bara till att det alltid
+   * finns ett rätt val att göra i stället.
+   */
+  function bevararMal(t, v) {
+    if (!kanAta(t, v)) return false;
+    if (t.regel !== 'produkt') return true;
+    return t.mal % (t.varde * v) === 0;
+  }
+
+  /**
+   * ⭐ Är målet över huvud taget nåbart härifrån?
+   *
+   * Bara produktvärlden kan svara nej: har masken ätit en 7:a mot målet 36 är
+   * produkten inte längre en delare av 36, och ingen kombination av heltal kan
+   * ta den dit. I summa- och ekvationsvärldarna kan spelaren aldrig måla in sig
+   * — avståndsregeln tillåter inget drag som gör målet onåbart, och en ekvation
+   * har bara ett svar.
+   */
+  function pastVag(t) {
+    if (t.regel !== 'produkt') return true;
+    return t.mal % t.varde === 0;
+  }
+
   // ── Lösbarhet ─────────────────────────────────────────────────────────────
   function finnsDrag(t, varden) { return varden.some((v) => kanAta(t, v)); }
 
-  /** Alla valörer masken får äta just nu. Aldrig tom när banan är välformad. */
+  /** Alla valörer masken får äta just nu — även de som förstör målet. */
   function atbaraValorer(t) {
     if (t.regel === 'ekvation') return [t.ekvation.svar];
     return t.valorer.filter((v) => kanAta(t, v));
   }
 
+  /** De valörer som också leder vidare mot målet. Grindens urval. */
+  function malValorer(t) {
+    if (t.regel === 'ekvation') return [t.ekvation.svar];
+    return t.valorer.filter((v) => bevararMal(t, v));
+  }
+
   /**
-   * ⭐ Garanterar lösbarhet: ser till att minst en bricka går att äta.
+   * ⭐⭐ Garanterar att det alltid finns ett RÄTT val — så länge målet är nåbart.
    *
-   * Brickor som är för stora ska finnas kvar — de är hela faran och därmed hela
-   * anledningen att tänka efter. Men minst en väg framåt måste alltid finnas.
-   * Returnerar en NY lista; rör aldrig den inskickade.
+   * Invarianten är omformulerad sedan multiplikationsvärlden började släppa
+   * igenom fel faktorer. Förr: «det finns alltid ett tal som går att äta».
+   * Nu: «så länge målet går att nå finns alltid ett tal som leder dit».
+   *
+   * ⚠ Har spelaren redan gjort målet onåbart rör grinden ingenting. Dödläge är
+   *   då det RÄTTA utfallet — spelet ska inte rädda henne ur ett val hon gjort,
+   *   och det är just där rundan ska ta slut.
+   *
+   * Brickor som förstör målet ska finnas kvar: de är hela faran och därmed hela
+   * anledningen att tänka efter. Returnerar en NY lista; rör aldrig den inskickade.
    */
   function sakraLosbarhet(t, varden, r) {
-    if (arKlar(t) || finnsDrag(t, varden)) return varden.slice();
-    const mojliga = atbaraValorer(t);
+    if (arKlar(t) || !pastVag(t)) return varden.slice();
+    if (varden.some((v) => bevararMal(t, v))) return varden.slice();
+    const mojliga = malValorer(t);
     if (!mojliga.length) throw new Error(
-      'banan är felkonstruerad: inget tal går att äta vid värde ' + t.varde + ' mot mål ' + t.mal);
+      'banan är felkonstruerad: inget tal leder till målet vid värde ' + t.varde + ' mot mål ' + t.mal);
     const ut = varden.slice();
     ut[Math.floor(r() * ut.length)] = slumpUr(mojliga, r);
     return ut;
@@ -354,10 +407,13 @@
    */
   function ersattBricka(t, ovrigaVarden, r) {
     const kalla = t.regel === 'ekvation' ? lockbeten(t, r) : t.valorer;
-    if (arKlar(t) || finnsDrag(t, ovrigaVarden)) return slumpUr(kalla, r);
-    const mojliga = atbaraValorer(t);
+    // Målet redan förlorat, eller finns det redan ett rätt val kvar? Då får den
+    // nya brickan vara vad som helst — även en fälla.
+    if (arKlar(t) || !pastVag(t)) return slumpUr(kalla, r);
+    if (ovrigaVarden.some((v) => bevararMal(t, v))) return slumpUr(kalla, r);
+    const mojliga = malValorer(t);
     if (!mojliga.length) throw new Error(
-      'banan är felkonstruerad: inget tal går att äta vid värde ' + t.varde + ' mot mål ' + t.mal);
+      'banan är felkonstruerad: inget tal leder till målet vid värde ' + t.varde + ' mot mål ' + t.mal);
     return slumpUr(mojliga, r);
   }
 
@@ -404,7 +460,8 @@
   return {
     RUTOR, VARLDAR, BANOR, MONSTER,
     rng, nyBana, nyEkvation, aterstod, arKlar, kanAta, utfall, ata, nyttVarde,
-    tillvaxt, finnsDrag, atbaraValorer, sakraLosbarhet, nyaBrickor, ersattBricka,
+    tillvaxt, finnsDrag, atbaraValorer, malValorer, bevararMal, pastVag,
+    sakraLosbarhet, nyaBrickor, ersattBricka,
     banGeometri, nabaraRutor
   };
 });
