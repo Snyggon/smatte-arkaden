@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smatte Arkaden</title>
+<style>
+  :root {
+    --grund: #16142A; --yta: #201D3A; --linje: #2E2B47;
+    --text: #ECEDF5; --svag: #9A9CB5;
+    --mint: #16BD92; --indigo: #4527A0; --orange: #F97316;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--grund); color: var(--text);
+    font-family: Nunito, "Trebuchet MS", sans-serif;
+    display: grid; place-items: center; padding: 40px 20px;
+  }
+  main { width: 100%; max-width: 760px; }
+  h1 {
+    font-size: clamp(2.2rem, 8vw, 3.4rem); margin: 0 0 6px;
+    letter-spacing: -.02em; color: var(--text);
+  }
+  .under { color: var(--svag); margin: 0 0 40px; font-size: 1.05rem; max-width: 52ch; }
+  .spel { display: grid; gap: 16px; }
+  a.kort {
+    display: grid; grid-template-columns: 76px 1fr; gap: 20px; align-items: center;
+    background: var(--yta); border: 1px solid var(--linje); border-radius: 14px;
+    padding: 22px 24px; text-decoration: none; color: inherit;
+    transition: transform .16s ease, border-color .16s ease;
+  }
+  a.kort:hover, a.kort:focus-visible {
+    transform: translateY(-2px); border-color: var(--mint); outline: none;
+  }
+  .emblem {
+    width: 76px; height: 76px; border-radius: 12px; display: grid; place-items: center;
+    background: linear-gradient(140deg, var(--indigo), #2A1866); font-size: 34px;
+  }
+  .kort h2 { margin: 0 0 4px; font-size: 1.35rem; }
+  .kort p { margin: 0; color: var(--svag); font-size: .96rem; }
+  .taggar { margin-top: 9px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .tagg {
+    font-size: .74rem; letter-spacing: .06em; text-transform: uppercase;
+    padding: 3px 9px; border-radius: 20px;
+    background: rgba(22,189,146,.14); color: var(--mint);
+  }
+  footer { margin-top: 46px; color: #6C6A87; font-size: .86rem; line-height: 1.7; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Arkaden</h1>
+  <p class="under">Spel man går in i för att man har tråkigt. Matematiken är inte
+    en fråga som ställs — den är villkoret du spelar under.</p>
+
+  <div class="spel">
+    <a class="kort" href="spel/talmasken/">
+      <div class="emblem">🐍</div>
+      <div>
+        <h2>Talmasken</h2>
+        <p>Ät bara tal som för dig mot måltalet. Äter du för mycket spricker du.</p>
+        <div class="taggar">
+          <span class="tagg">5 banor</span>
+          <span class="tagg">Summa</span>
+          <span class="tagg">Multiplikation</span>
+        </div>
+      </div>
+    </a>
+  </div>
+
+  <footer>
+    Pilar eller swipe. Fungerar på Chromebook, iPad och telefon.<br>
+    Inget konto, ingen inloggning — rekorden stannar i din egen webbläsare.
+  </footer>
+</main>
+</body>
+</html>
