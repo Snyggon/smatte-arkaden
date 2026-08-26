@@ -6,20 +6,27 @@
  * håller kan provsviten köra spelets matematik i Node utan webbläsare.
  *
  * Spelkänslan är huvudkravet: mjuk interpolerad rörelse, skärmskak som växer
- * med talet, partiklar, pulserande måltal när det börjar bränna, och toner
- * syntetiserade i WebAudio (inga ljudfiler = inga externa anrop).
+ * med talet, partiklar, och toner syntetiserade i WebAudio (inga ljudfiler =
+ * inga externa anrop).
  *
  * ⭐ Maskens längd ÄR dess värde. Äter den 7 växer den 7 segment, och varje tal
  * lägger ett eget färgband i kroppen — så bakåt längs masken ligger hela din
- * räkning synlig. HUD:en säger samma sak i siffror, men kroppen säger det först.
+ * räkning synlig.
  * ⚠ Tillväxten sker ett segment per steg, så längden ligger några segment
- *   efter värdet medan masken ännu växer ut det den nyss åt. Det är avsiktligt
- *   — den sväller synligt — men gör att en mätning mitt i rörelsen visar färre
- *   segment än summan.
+ *   efter värdet medan masken ännu växer ut det den nyss åt. Avsiktligt — den
+ *   sväller synligt — men en mätning mitt i rörelsen visar färre segment än
+ *   summan.
  *
  * ⚠ INGEN MARKERING AV FARLIGA BRICKOR. Att låta spelet färga talen som skulle
  * spräcka masken vore att räkna åt spelaren — samma «kan-inte-bli-fel»-fälla som
  * widgetarna gick i. Faran ska synas genom att tänka, inte genom att titta.
+ *
+ * ⭐⭐ SVÄNGEN SKA KÄNNAS DIREKT. Ett rutnätsspel flyttar masken en gång per
+ * stegperiod, så ett tryck mitt i perioden gjorde ingenting synligt förrän upp
+ * till 180 ms senare — spelet kändes trögt och blev orättvist svårt. Nu
+ * TIDIGARELÄGGS steget när spelaren hunnit en bit in i perioden. Kön är kvar
+ * som säkerhet: att bara skriva riktningen direkt skulle låta två snabba tryck
+ * vända masken 180° in i den egna kroppen mellan två steg.
  */
 /* global Phaser, TalmaskenMatte */
 (function () {
@@ -27,43 +34,46 @@
 
   const M = TalmaskenMatte;
 
-  const RUTOR = 19, CELL = 40;
-  const PLAN_X = 20, PLAN_Y = 120;
-  const BREDD = 800, HOJD = 900;
+  const RUTOR = M.RUTOR, CELL = 40;
+  const PLAN_X = 20, PLAN_Y = 150;
+  const BREDD = 800, HOJD = 930;
+  const BRICKOR = 5;
+
+  // ⭐ Kortaste tillåtna tid mellan två steg, i millisekunder.
+  //
+  // En andel av stegperioden dugde inte: den gjorde sena tryck ögonblickliga men
+  // lät tidiga tryck vänta ut hela perioden — 176 ms, mätt. Ett GOLV i
+  // millisekunder gör i stället MAXLATENSEN konstant: ett tryck när som helst i
+  // perioden får sitt steg senast så här långt efter det förra, och två steg kan
+  // aldrig komma tätare än så hur snabbt spelaren än trycker.
+  const STEG_GOLV = 55;
 
   // Smattes palett (marketing/brand/brand-kit.md), mörkt läge.
   const F = {
-    grund:    0x16142A,
-    plan:     0x1B1838,
-    rutnat:   0x252246,
-    indigo:   0x4527A0,
-    mint:     0x16BD92,
-    orange:   0xF97316,
-    gul:      0xF5A623,
-    rod:      0xDC4A57,
-    text:     0xECEDF5,
-    svag:     0x9A9CB5,
-    bricka:   0x2E2B57
+    grund:  0x16142A, plan: 0x1B1838, rutnat: 0x252246,
+    indigo: 0x4527A0, rod: 0xDC4A57, text: 0xECEDF5,
+    svag:   0x9A9CB5, bricka: 0x2E2B57
   };
   // Färgband i kroppen — ett per ätet tal, roterande.
   const BAND = [0x16BD92, 0x5AC8FA, 0xF5A623, 0xF97316, 0xB07CF6, 0x4ADE80];
+  const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 
   const RIKTNINGAR = {
-    upp:    { x: 0, y: -1 }, ner:   { x: 0, y: 1 },
-    vanster:{ x: -1, y: 0 }, hoger: { x: 1, y: 0 }
+    upp: { x: 0, y: -1 }, ner: { x: 0, y: 1 },
+    vanster: { x: -1, y: 0 }, hoger: { x: 1, y: 0 }
   };
   const MOTSATS = { upp: 'ner', ner: 'upp', vanster: 'hoger', hoger: 'vanster' };
 
   // ── localStorage: enda lagringen. Ingen server, ingen DPIA-yta. ────────────
-  const LAGER = 'talmasken.v1';
+  const LAGER = 'talmasken.v2';
   function lasSparat() {
     try { return JSON.parse(localStorage.getItem(LAGER)) || {}; }
     catch (e) { return {}; }          // privat läge, blockerade kakor, allt
   }
-  function sparaBana(index) {
+  function sparaFramsteg(nastaBana) {
     try {
       const s = lasSparat();
-      s.hogstaBana = Math.max(s.hogstaBana || 0, index);
+      s.hogstaBana = Math.max(s.hogstaBana || 0, nastaBana);
       localStorage.setItem(LAGER, JSON.stringify(s));
     } catch (e) { /* går inte att spara — spelet fungerar ändå */ }
   }
@@ -88,27 +98,37 @@
       o.start(); o.stop(ljudkontext.currentTime + langd);
     } catch (e) { /* ljud är aldrig kritiskt */ }
   }
-  const ljudAt      = (v) => ton(300 + v * 26, 0.10, 'square', 0.06);
-  const ljudKlar    = () => [523, 659, 784, 1047].forEach((f, i) =>
-                        setTimeout(() => ton(f, 0.16, 'triangle', 0.08), i * 90));
-  const ljudSprack  = () => { ton(150, 0.28, 'sawtooth', 0.10); setTimeout(() => ton(90, 0.4, 'sawtooth', 0.09), 90); };
-  const ljudSteg    = () => ton(880, 0.02, 'sine', 0.012);
+  const ljudAt     = (v) => ton(300 + Math.abs(v) * 26, 0.10, 'square', 0.06);
+  const ljudKlar   = () => [523, 659, 784, 1047].forEach((f, i) =>
+                       setTimeout(() => ton(f, 0.16, 'triangle', 0.08), i * 90));
+  const ljudVarld  = () => [523, 659, 784, 1047, 1319].forEach((f, i) =>
+                       setTimeout(() => ton(f, 0.24, 'triangle', 0.09), i * 130));
+  const ljudSprack = () => { ton(150, 0.28, 'sawtooth', 0.10);
+                             setTimeout(() => ton(90, 0.4, 'sawtooth', 0.09), 90); };
+  const ljudSteg   = () => ton(880, 0.02, 'sine', 0.012);
 
   const cx = (c) => PLAN_X + c * CELL + CELL / 2;
   const cy = (r) => PLAN_Y + r * CELL + CELL / 2;
+  /** Blanda två färger — används för att tona planen mot världens färg. */
+  function blanda(a, b, t) {
+    const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+    const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+    return ((ar + (br - ar) * t) << 16 | (ag + (bg - ag) * t) << 8 | (ab + (bb - ab) * t)) & 0xFFFFFF;
+  }
 
   // ══════════════════════════════════════════════════════════════════════════
   class Spel extends Phaser.Scene {
     constructor() { super('spel'); }
 
     create() {
-      this.banaIndex = 0;
-      this.lage = 'vantar';               // vantar | spelar | dod | klarad
+      this.lage = 'vantar';               // vantar | spelar | dod | klarad | varldklar
       this.rita = this.add.graphics();
       this.byggHud();
       this.byggOverlay();
       this.kopplaInput();
-      this.laddaBana(0);
+      // Fortsätt där spelaren var — men aldrig förbi sista banan.
+      const sparat = lasSparat();
+      this.laddaBana(Math.min(sparat.hogstaBana || 0, M.BANOR.length - 1));
       // Testkrok: gör tillståndet läsbart från konsolen så spelet kan mätas i
       // webbläsaren i stället för gissas. Rör ingen spellogik.
       window.__talmasken = this;
@@ -116,32 +136,33 @@
 
     // ── HUD ────────────────────────────────────────────────────────────────
     byggHud() {
-      this.add.rectangle(BREDD / 2, 58, BREDD, 116, F.grund).setDepth(5);
+      this.hudPlatta = this.add.rectangle(BREDD / 2, 72, BREDD, 144, F.grund).setDepth(5);
 
-      this.txtBana = this.add.text(28, 20, '', {
-        fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '17px',
-        color: '#9A9CB5'
+      this.txtBana = this.add.text(28, 18, '', {
+        fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '17px', color: '#9A9CB5'
       }).setDepth(6);
 
-      this.txtVarde = this.add.text(28, 44, '0', {
-        fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '54px',
+      // Räknevärldarna: stort värde + «av mål». Ekvationsvärlden: ekvationen.
+      this.txtVarde = this.add.text(28, 46, '', {
+        fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '56px',
         color: '#ECEDF5', fontStyle: 'bold'
       }).setDepth(6);
 
-      this.txtMal = this.add.text(28, 70, '', {
-        fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '30px',
-        color: '#9A9CB5'
+      this.txtMal = this.add.text(28, 78, '', {
+        fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '30px', color: '#9A9CB5'
       }).setDepth(6);
 
-      // Kvittoraden: talen masken ätit, i ordning.
-      this.txtAtna = this.add.text(BREDD - 28, 52, '', {
+      this.txtHoger = this.add.text(BREDD - 28, 60, '', {
         fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '20px',
         color: '#5AC8FA', align: 'right'
       }).setOrigin(1, 0.5).setDepth(6);
 
-      this.ljudKnapp = this.add.text(BREDD - 28, 22, '♪', {
+      // Bantrappa: en prick per bana i världen, den man spelar är fylld.
+      this.trappa = this.add.graphics().setDepth(6);
+
+      this.ljudKnapp = this.add.text(BREDD - 28, 18, '♪', {
         fontFamily: 'sans-serif', fontSize: '20px', color: '#9A9CB5'
-      }).setOrigin(1, 0).setDepth(6).setInteractive({ useHandCursor: true });
+      }).setOrigin(1, 0).setDepth(7).setInteractive({ useHandCursor: true });
       this.ljudKnapp.on('pointerdown', (p, x, y, ev) => {
         if (ev) ev.stopPropagation();
         ljudPa = !ljudPa;
@@ -150,40 +171,67 @@
     }
 
     uppdateraHud() {
-      const t = this.t;
-      const b = M.BANOR[this.banaIndex];
-      this.txtBana.setText('BANA ' + b.nr + ' · ' + b.namn.toUpperCase() +
-        (t.regel === 'produkt' ? ' · GÅNGER' : ''));
-      this.txtVarde.setText(String(t.varde));
-      const bredd = this.txtVarde.width;
-      this.txtMal.setPosition(28 + bredd + 12, 70);
-      this.txtMal.setText((t.regel === 'produkt' ? '× till ' : 'av ') + t.mal);
-      this.txtAtna.setText(t.atna.join(t.regel === 'produkt' ? ' · ' : ' + '));
+      const t = this.t, b = M.BANOR[this.banaIndex];
+      this.txtBana.setText(
+        'VÄRLD ' + (b.varldIndex + 1) + ' · ' + b.varldNamn.toUpperCase() +
+        '   ·   BANA ' + (b.banaIVarld + 1) + ' AV 3 · ' + b.namn.toUpperCase());
+      this.txtBana.setColor(hex(b.varldFarg));
 
-      // Nära målet färgas siffran — spänning, inte hjälp: den säger hur långt
-      // masken kommit, aldrig vilken bricka som är farlig.
-      const kvar = M.aterstod(t);
-      const nara = t.regel === 'produkt' ? kvar <= 6 : kvar <= 5;
-      this.txtVarde.setColor(nara ? '#F5A623' : '#ECEDF5');
+      if (t.regel === 'ekvation') {
+        // Ekvationen ÄR frågan — den får hela raden.
+        this.txtVarde.setText(t.ekvation.text).setFontSize(46).setColor('#ECEDF5');
+        this.txtMal.setText('').setPosition(28, 78);
+        this.txtHoger.setText(t.varde + ' / ' + t.mal + ' lösta');
+      } else {
+        // ⚠ Samma minustecken som brickorna: String(-4) ger bindestreck,
+        //   brickorna ritar U+2212. Två olika streck för samma sak.
+        this.txtVarde.setFontSize(56).setText(
+          t.varde < 0 ? '−' + Math.abs(t.varde) : String(t.varde));
+        this.txtMal.setPosition(28 + this.txtVarde.width + 14, 78);
+        this.txtMal.setText((t.regel === 'produkt' ? '× till ' : 'av ') +
+          (t.mal < 0 ? '−' + Math.abs(t.mal) : t.mal));
+        this.txtHoger.setText(t.atna
+          .map((v, i) => (v < 0 ? (i ? '− ' : '−') + Math.abs(v) : (i ? '+ ' : '') + v))
+          .join(t.regel === 'produkt' ? ' · ' : ' '));
+        // Nära målet färgas siffran — spänning, inte hjälp: den säger hur långt
+        // masken kommit, aldrig vilken bricka som är farlig.
+        const kvar = Math.abs(M.aterstod(t));
+        const nara = t.regel === 'produkt' ? kvar <= 6 : kvar <= 5;
+        this.txtVarde.setColor(nara ? '#F5A623' : '#ECEDF5');
+      }
+
+      const g = this.trappa;
+      g.clear();
+      for (let i = 0; i < 3; i++) {
+        const fylld = i <= b.banaIVarld;
+        g.fillStyle(fylld ? b.varldFarg : F.rutnat, fylld ? 1 : 0.6);
+        g.fillCircle(BREDD - 30 - (2 - i) * 20, 116, i === b.banaIVarld ? 7 : 4.5);
+      }
     }
 
-    // ── Överlägg (start, död, klarad) ──────────────────────────────────────
+    // ── Överlägg ───────────────────────────────────────────────────────────
     byggOverlay() {
       this.overlay = this.add.container(0, 0).setDepth(20);
       this.oPlatta = this.add.rectangle(BREDD / 2, HOJD / 2, BREDD, HOJD, 0x0B0A1A, 0.93);
-      this.oStor = this.add.text(BREDD / 2, HOJD / 2 - 70, '', {
-        fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '96px',
+      this.oEtikett = this.add.text(BREDD / 2, HOJD / 2 - 190, '', {
+        fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '22px',
+        color: '#9A9CB5', align: 'center'
+      }).setOrigin(0.5);
+      this.oStor = this.add.text(BREDD / 2, HOJD / 2 - 90, '', {
+        fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '92px',
         color: '#ECEDF5', fontStyle: 'bold', align: 'center'
       }).setOrigin(0.5);
       this.oLiten = this.add.text(BREDD / 2, HOJD / 2 + 40, '', {
         fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '26px',
         color: '#9A9CB5', align: 'center', lineSpacing: 10
       }).setOrigin(0.5);
-      this.overlay.add([this.oPlatta, this.oStor, this.oLiten]);
+      this.overlay.add([this.oPlatta, this.oEtikett, this.oStor, this.oLiten]);
     }
 
-    visaOverlay(stor, liten, farg) {
+    visaOverlay(etikett, stor, liten, farg) {
+      this.oEtikett.setText(etikett).setColor(farg || '#9A9CB5');
       this.oStor.setText(stor).setColor(farg || '#ECEDF5');
+      this.oStor.setFontSize(String(stor).length > 12 ? 54 : 92);
       this.oLiten.setText(liten);
       this.overlay.setVisible(true).setAlpha(0);
       this.tweens.add({ targets: this.overlay, alpha: 1, duration: 180 });
@@ -203,6 +251,7 @@
         else if (k === 'ArrowLeft' || k === 'a' || k === 'A') styr('vanster');
         else if (k === 'ArrowRight' || k === 'd' || k === 'D') styr('hoger');
         else if (k === ' ' || k === 'Enter') this.knapp();
+        else if (k === 'r' || k === 'R') this.borjaOm();
         else return;
         e.preventDefault();
       });
@@ -222,90 +271,130 @@
 
     /** Mellanslag/tryck: starta, gå vidare, eller gör om. */
     knapp() {
-      if (this.lage === 'vantar') { this.starta(); }
-      else if (this.lage === 'klarad') {
+      if (this.lage === 'vantar') this.starta();
+      else if (this.lage === 'dod') this.laddaBana(this.banaIndex);
+      else if (this.lage === 'klarad' || this.lage === 'varldklar') {
         const nasta = this.banaIndex + 1;
-        if (nasta < M.BANOR.length) this.laddaBana(nasta);
-        else this.laddaBana(0);
-      } else if (this.lage === 'dod') { this.laddaBana(this.banaIndex); }
+        this.laddaBana(nasta < M.BANOR.length ? nasta : 0);
+      }
+    }
+
+    /** R: börja om från allra första banan. */
+    borjaOm() {
+      if (this.lage === 'spelar') return;
+      this.laddaBana(0);
     }
 
     /**
-     * ⚠ Riktningsbytet läggs i en kö, inte direkt på riktningen. Trycker
-     * spelaren två gånger mellan två steg — vänster, sedan upp — tappas annars
-     * det andra trycket, och det är exakt när det är som mest bråttom.
+     * ⭐⭐ Svängen, med tidigareläggning.
+     *
+     * ⚠ Riktningsbytet läggs i en KÖ, inte direkt på riktningen: trycker
+     * spelaren vänster och sedan upp mellan två steg, och båda skrevs rakt på
+     * riktningen, skulle masken svänga upp utan att först ha flyttat sig åt
+     * vänster — och nästa steg går rakt in i den egna kroppen.
+     *
+     * Latensen löses i stället genom att STEGET tidigareläggs: har spelaren
+     * hunnit en bit in i perioden körs nästa steg direkt i stället för att
+     * vänta ut den. `tidigarelagt` tillåter det en gång per period, så masken
+     * kan aldrig rusa iväg av snabba tryck.
      */
     svang(r) {
-      if (this.lage === 'vantar') { this.starta(); }
+      if (this.lage === 'vantar') this.starta();
       if (this.lage !== 'spelar') return;
       const sista = this.ko.length ? this.ko[this.ko.length - 1] : this.riktning;
       if (r === sista || r === MOTSATS[sista]) return;   // aldrig vända in i sig själv
-      if (this.ko.length < 2) this.ko.push(r);
+      if (this.ko.length >= 2) return;
+      this.ko.push(r);
+      if (!this.tidigarelagt && this.stegtid > STEG_GOLV) {
+        this.tidigarelagt = true;
+        // Har det redan gått mer än golvet: kör steget nästa bildruta. Annars
+        // flytta fram det så att det landar exakt STEG_GOLV ms efter det förra.
+        this.sedanSteg = this.sedanSteg >= STEG_GOLV
+          ? this.stegtid
+          : this.sedanSteg + (this.stegtid - STEG_GOLV);
+      }
     }
 
     // ── Banor ──────────────────────────────────────────────────────────────
     laddaBana(index) {
       this.banaIndex = index;
       const b = M.BANOR[index];
-      this.t = M.nyBana(index);
       this.r = M.rng((Date.now() ^ (index * 7919)) >>> 0);
+      this.t = M.nyBana(index, this.r);
 
-      const mitt = Math.floor(RUTOR / 2);
-      this.kropp = [{ x: mitt, y: mitt }, { x: mitt - 1, y: mitt }, { x: mitt - 2, y: mitt }];
+      const geo = M.banGeometri(index);
+      this.hinder = geo.hinder;
+      this.nabara = M.nabaraRutor(index);
+      this.riktning = geo.riktning;
+
+      // Masken läggs ut bakåt från startrutan, längs sin riktning.
+      const d = RIKTNINGAR[this.riktning];
+      this.kropp = [0, 1, 2].map((k) => ({ x: geo.start.x - d.x * k, y: geo.start.y - d.y * k }));
       this.forra = this.kropp.map((s) => ({ x: s.x, y: s.y }));
       this.band = this.kropp.map(() => 0);
-      this.riktning = 'hoger';
+
       this.ko = [];
       this.attVaxa = 0;
       this.bandNr = 0;
+      this.tidigarelagt = false;
       this.stegtid = 1000 / b.fart;
       this.sedanSteg = 0;
+
       // ⚠ Grafikobjekten måste förstöras, inte bara glömmas: att nollställa
       //   listan lämnade dem kvar i scenen vid varje omstart, och planen
       //   fylldes gradvis med prickar från runda efter runda.
       if (this.partiklar) this.partiklar.forEach((p) => p.bild.destroy());
       this.partiklar = [];
 
-      this.hinder = this.slumpaHinder(b.hinder);
-      this.brickor = this.placeraBrickor(M.nyaBrickor(this.t, 5, this.r));
+      this.varldFarg = b.varldFarg;
+      this.planFarg = blanda(F.plan, b.varldFarg, 0.07);
+      this.rutnatFarg = blanda(F.rutnat, b.varldFarg, 0.16);
+
+      this.brickor = this.placeraBrickor(M.nyaBrickor(this.t, BRICKOR, this.r));
 
       this.lage = 'vantar';
       this.uppdateraHud();
-      this.visaOverlay(
-        String(b.mal),
-        (b.regel === 'produkt'
-          ? 'Ät tal som GÅNGRAS ihop till ' + b.mal
-          : 'Ät tal som blir exakt ' + b.mal) +
-        '\nÄter du för mycket spricker du' +
-        '\n\nPILAR eller SWIPE',
-        '#16BD92');
+      this.visaStartkort(b);
+    }
+
+    visaStartkort(b) {
+      const etikett = 'VÄRLD ' + (b.varldIndex + 1) + ' · ' + b.varldNamn.toUpperCase() +
+        '   ·   BANA ' + (b.banaIVarld + 1) + ' AV 3';
+      let stor, regel;
+      if (b.regel === 'ekvation') {
+        stor = 'ÄT UPP X';
+        regel = 'Lös ekvationen och ät talet som x är\nFel tal spräcker dig';
+      } else if (b.regel === 'produkt') {
+        stor = String(b.mal);
+        regel = 'Ät tal som GÅNGRAS ihop till ' + b.mal + '\nGår du förbi spricker du';
+      } else if (b.mal < b.start) {
+        stor = String(b.mal);
+        regel = 'Du står på ' + b.start + ' och ska ner till ' + b.mal +
+          '\nVarje tal måste föra dig närmare';
+      } else {
+        stor = String(b.mal);
+        regel = 'Ät tal som blir exakt ' + b.mal +
+          (b.start !== 0 ? '\nDu börjar på ' + b.start : '') +
+          '\nÄter du för mycket spricker du';
+      }
+      this.visaOverlay(etikett, stor, regel + '\n\nPILAR eller SWIPE', hex(b.varldFarg));
     }
 
     starta() {
       this.doljOverlay();
       this.lage = 'spelar';
       this.sedanSteg = 0;
+      this.tidigarelagt = false;
     }
 
-    slumpaHinder(antal) {
-      const ut = [], mitt = Math.floor(RUTOR / 2);
-      let varv = 0;
-      while (ut.length < antal && varv++ < 400) {
-        const x = 2 + Math.floor(this.r() * (RUTOR - 4));
-        const y = 2 + Math.floor(this.r() * (RUTOR - 4));
-        // Aldrig i maskens startkorridor och aldrig ovanpå ett annat hinder.
-        if (Math.abs(y - mitt) < 2 && x < mitt + 4) continue;
-        if (ut.some((h) => h.x === x && h.y === y)) continue;
-        ut.push({ x, y });
-      }
-      return ut;
-    }
-
-    /** Ledig ruta: inte kropp, inte hinder, inte annan bricka. */
+    /** Ledig ruta: nåbar, inte kropp, inte hinder, inte annan bricka. */
     ledigRuta(taget) {
       let varv = 0;
-      while (varv++ < 900) {
+      while (varv++ < 1200) {
         const x = Math.floor(this.r() * RUTOR), y = Math.floor(this.r() * RUTOR);
+        // ⚠ Bara nåbara rutor: ett hindermönster kan stänga in ett område, och
+        //   en bricka där hade varit omöjlig att hämta.
+        if (!this.nabara.has(x + ':' + y)) continue;
         if (this.kropp.some((s) => s.x === x && s.y === y)) continue;
         if (this.hinder.some((h) => h.x === x && h.y === y)) continue;
         if (taget.some((b) => b.x === x && b.y === y)) continue;
@@ -339,6 +428,7 @@
 
     steg() {
       if (this.ko.length) this.riktning = this.ko.shift();
+      this.tidigarelagt = false;
       const d = RIKTNINGAR[this.riktning];
       const huvud = this.kropp[0];
       const nytt = { x: huvud.x + d.x, y: huvud.y + d.y };
@@ -354,7 +444,7 @@
       this.forra = this.kropp.map((s) => ({ x: s.x, y: s.y }));
       this.kropp.unshift(nytt);
       this.band.unshift(this.bandNr);
-      if (this.attVaxa > 0) { this.attVaxa--; }
+      if (this.attVaxa > 0) this.attVaxa--;
       else { this.kropp.pop(); this.band.pop(); }
       while (this.forra.length < this.kropp.length) this.forra.push(this.forra[this.forra.length - 1]);
       this.forra.length = this.kropp.length;
@@ -373,23 +463,22 @@
       if (status === 'sprack') {
         this.brickor.splice(i, 1);
         this.smallPartiklar(bricka.x, bricka.y, F.rod, 26);
-        return this.doden(this.t.regel === 'produkt'
-          ? v + ' delar inte ' + this.t.mal
-          : (this.t.varde + ' + ' + v + ' > ' + this.t.mal));
+        return this.doden(this.forklaraSprack(v));
       }
 
-      const res = M.ata(this.t, v);
+      const res = M.ata(this.t, v, this.r);
+      const gammal = this.t;
       this.t = res.tillstand;
       this.bandNr++;
-      this.attVaxa += M.tillvaxt(v);
+      this.attVaxa += M.tillvaxt(gammal, v);
       this.brickor.splice(i, 1);
 
       const fargen = BAND[this.bandNr % BAND.length];
-      this.smallPartiklar(bricka.x, bricka.y, fargen, 8 + Math.min(20, v * 2));
+      this.smallPartiklar(bricka.x, bricka.y, fargen, 8 + Math.min(20, Math.abs(v) * 2));
       ljudAt(v);
       // Skaket växer med talet — ett nio känns tyngre än ett ett.
-      this.cameras.main.shake(70 + v * 8, 0.0016 + v * 0.00035);
-      this.tweens.add({ targets: this.txtVarde, scale: 1.22, duration: 90, yoyo: true });
+      this.cameras.main.shake(70 + Math.abs(v) * 8, 0.0016 + Math.abs(v) * 0.00035);
+      this.tweens.add({ targets: this.txtVarde, scale: 1.18, duration: 90, yoyo: true });
       this.uppdateraHud();
 
       if (res.status === 'klar') return this.klarad();
@@ -401,38 +490,67 @@
       if (ruta) this.brickor.push({ x: ruta.x, y: ruta.y, varde: nyttVarde });
     }
 
+    /** Dödsorsaken ska säga exakt vad som gick fel — aldrig bara «fel». */
+    forklaraSprack(v) {
+      const t = this.t;
+      if (t.regel === 'ekvation') return 'x är inte ' + v + ' i   ' + t.ekvation.text;
+      if (t.regel === 'produkt') {
+        return t.varde * v > t.mal
+          ? t.varde + ' × ' + v + ' > ' + t.mal
+          : v + ' delar inte ' + t.mal;
+      }
+      const efter = t.varde + v;
+      const passerat = Math.sign(t.mal - efter) !== Math.sign(t.mal - t.varde) && efter !== t.mal;
+      const tecken = v < 0 ? ' − ' + Math.abs(v) : ' + ' + v;
+      return passerat
+        ? t.varde + tecken + ' = ' + efter + ', förbi ' + t.mal
+        : t.varde + tecken + ' = ' + efter + ', längre från ' + t.mal;
+    }
+
     doden(orsak) {
       this.lage = 'dod';
       ljudSprack();
       this.cameras.main.shake(340, 0.016);
       this.cameras.main.flash(220, 220, 74, 87);
-      this.kropp.forEach((s, i) => {
-        if (i % 2 === 0) this.smallPartiklar(s.x, s.y, F.rod, 3);
-      });
+      this.kropp.forEach((s, i) => { if (i % 2 === 0) this.smallPartiklar(s.x, s.y, F.rod, 3); });
       this.time.delayedCall(520, () => {
         if (this.lage !== 'dod') return;
-        this.visaOverlay('SPRACK', orsak + '\n\nMELLANSLAG för ny runda', '#DC4A57');
+        this.visaOverlay('', 'SPRACK', orsak + '\n\nMELLANSLAG för ny runda', '#DC4A57');
       });
     }
 
     klarad() {
-      this.lage = 'klarad';
-      ljudKlar();
-      this.cameras.main.flash(200, 22, 189, 146);
-      sparaBana(this.banaIndex + 1);
-      for (let i = 0; i < 34; i++) {
-        this.smallPartiklar(
-          Math.floor(this.r() * RUTOR), Math.floor(this.r() * RUTOR),
+      const b = M.BANOR[this.banaIndex];
+      const sistaIVarlden = b.sistaIVarlden;
+      const sistaBanan = this.banaIndex + 1 >= M.BANOR.length;
+      this.lage = sistaIVarlden ? 'varldklar' : 'klarad';
+      sparaFramsteg(this.banaIndex + 1);
+
+      if (sistaIVarlden) ljudVarld(); else ljudKlar();
+      this.cameras.main.flash(200, (b.varldFarg >> 16) & 255, (b.varldFarg >> 8) & 255, b.varldFarg & 255);
+      for (let i = 0; i < (sistaIVarlden ? 60 : 34); i++) {
+        this.smallPartiklar(Math.floor(this.r() * RUTOR), Math.floor(this.r() * RUTOR),
           BAND[i % BAND.length], 4);
       }
-      const sista = this.banaIndex + 1 >= M.BANOR.length;
-      this.time.delayedCall(560, () => {
-        if (this.lage !== 'klarad') return;
-        this.visaOverlay(
-          sista ? 'ALLA BANOR KLARA' : 'BANA KLAR',
-          this.t.atna.join(this.t.regel === 'produkt' ? ' · ' : ' + ') + ' = ' + this.t.mal +
-          '\n\nMELLANSLAG för ' + (sista ? 'att börja om' : 'nästa bana'),
-          '#16BD92');
+
+      const rakning = this.t.regel === 'ekvation'
+        ? this.t.mal + ' ekvationer lösta'
+        : this.t.atna.join(this.t.regel === 'produkt' ? ' · ' : ' + ') + ' = ' + this.t.mal;
+
+      this.time.delayedCall(sistaIVarlden ? 800 : 560, () => {
+        if (this.lage !== 'klarad' && this.lage !== 'varldklar') return;
+        if (sistaBanan) {
+          this.visaOverlay('', 'ALLA VÄRLDAR KLARA', rakning + '\n\nMELLANSLAG för att börja om',
+            hex(b.varldFarg));
+        } else if (sistaIVarlden) {
+          const nasta = M.BANOR[this.banaIndex + 1];
+          this.visaOverlay(b.varldNamn.toUpperCase() + ' KLARAD', 'NY VÄRLD',
+            'Härnäst: ' + nasta.varldNamn + '\n\nMELLANSLAG för att gå vidare',
+            hex(nasta.varldFarg));
+        } else {
+          this.visaOverlay('', 'BANA KLAR', rakning + '\n\nMELLANSLAG för nästa bana',
+            hex(b.varldFarg));
+        }
       });
     }
 
@@ -440,12 +558,10 @@
     smallPartiklar(gx, gy, farg, antal) {
       const x = cx(gx), y = cy(gy);
       for (let i = 0; i < antal; i++) {
-        const vinkel = this.r() * Math.PI * 2;
-        const fart = 40 + this.r() * 190;
+        const vinkel = this.r() * Math.PI * 2, fart = 40 + this.r() * 190;
         const p = this.add.circle(x, y, 2 + this.r() * 3.4, farg).setDepth(9);
         this.partiklar.push({
-          bild: p,
-          vx: Math.cos(vinkel) * fart, vy: Math.sin(vinkel) * fart,
+          bild: p, vx: Math.cos(vinkel) * fart, vy: Math.sin(vinkel) * fart,
           liv: 380 + this.r() * 280, alder: 0
         });
       }
@@ -469,23 +585,32 @@
       const g = this.rita;
       g.clear();
 
-      g.fillStyle(F.plan, 1);
+      g.fillStyle(this.planFarg, 1);
       g.fillRoundedRect(PLAN_X - 6, PLAN_Y - 6, RUTOR * CELL + 12, RUTOR * CELL + 12, 10);
-      g.lineStyle(1, F.rutnat, 0.55);
+      g.lineStyle(1, this.rutnatFarg, 0.55);
       for (let i = 0; i <= RUTOR; i++) {
         g.lineBetween(PLAN_X + i * CELL, PLAN_Y, PLAN_X + i * CELL, PLAN_Y + RUTOR * CELL);
         g.lineBetween(PLAN_X, PLAN_Y + i * CELL, PLAN_X + RUTOR * CELL, PLAN_Y + i * CELL);
       }
 
+      // ⚠ Hindren ska läsas som VÄGG, aldrig förväxlas med masken. Första
+      //   versionen tonade dem mot världens färg och hamnade då för nära
+      //   kroppens lila band — det syntes bara på skärmen. Nu är de mörka och
+      //   lågmättade med en ljus överkant, så de läser som murverk.
+      const hinderFarg = blanda(0x393663, this.varldFarg, 0.12);
+      const hinderKant = blanda(hinderFarg, 0xFFFFFF, 0.22);
       this.hinder.forEach((h) => {
-        g.fillStyle(F.indigo, 1);
-        g.fillRoundedRect(PLAN_X + h.x * CELL + 3, PLAN_Y + h.y * CELL + 3, CELL - 6, CELL - 6, 6);
+        const hx = PLAN_X + h.x * CELL + 2, hy = PLAN_Y + h.y * CELL + 2;
+        g.fillStyle(hinderFarg, 1);
+        g.fillRoundedRect(hx, hy, CELL - 4, CELL - 4, 5);
+        g.fillStyle(hinderKant, 1);
+        g.fillRoundedRect(hx, hy, CELL - 4, 4, 2);
       });
 
       // Masken bakifrån och fram, så huvudet hamnar överst.
       for (let i = this.kropp.length - 1; i >= 0; i--) {
         const s = this.kropp[i], f = this.forra[i] || s;
-        const x = (f.x + (s.x - f.x) * lerp), y = (f.y + (s.y - f.y) * lerp);
+        const x = f.x + (s.x - f.x) * lerp, y = f.y + (s.y - f.y) * lerp;
         const px = PLAN_X + x * CELL + CELL / 2, py = PLAN_Y + y * CELL + CELL / 2;
         const krymp = i === 0 ? 2 : 3 + Math.min(4, i * 0.06);
         g.fillStyle(BAND[this.band[i] % BAND.length], i === 0 ? 1 : 0.92);
@@ -500,11 +625,9 @@
     ritaOgon(g, px, py) {
       const d = RIKTNINGAR[this.riktning];
       const fram = 7, sida = 6;
-      const ax = px + d.x * fram - d.y * sida, ay = py + d.y * fram - d.x * sida;
-      const bx = px + d.x * fram + d.y * sida, by = py + d.y * fram + d.x * sida;
       g.fillStyle(0x141228, 1);
-      g.fillCircle(ax, ay, 3.4);
-      g.fillCircle(bx, by, 3.4);
+      g.fillCircle(px + d.x * fram - d.y * sida, py + d.y * fram - d.x * sida, 3.4);
+      g.fillCircle(px + d.x * fram + d.y * sida, py + d.y * fram + d.x * sida, 3.4);
     }
 
     ritaBrickor() {
@@ -527,7 +650,9 @@
         g.fillRoundedRect(px - CELL / 2 + 2, py - CELL / 2 + 2, CELL - 4, CELL - 4, 9);
         g.lineStyle(2, F.svag, 0.42);
         g.strokeRoundedRect(px - CELL / 2 + 2, py - CELL / 2 + 2, CELL - 4, CELL - 4, 9);
-        this.brickText[i].setPosition(px, py).setText(String(b.varde));
+        this.brickText[i].setPosition(px, py)
+          .setText(b.varde < 0 ? '−' + Math.abs(b.varde) : String(b.varde))
+          .setFontSize(Math.abs(b.varde) > 9 ? 21 : 25);
       });
     }
   }

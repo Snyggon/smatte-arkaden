@@ -38,36 +38,67 @@ node tests/talmasken.test.js    # matematiken, utan webbläsare
 
 | Spel | Matematik | Status |
 |---|---|---|
-| **Talmasken** | Summa och produkt mot ett måltal — 5 banor | Byggt |
+| **Talmasken** | Addition, multiplikation, negativa tal, ekvationer — 4 världar à 3 banor | Byggt |
 
 ### Talmasken
 
-Snake, men masken får bara äta tal som för den mot måltalet. Äter den för mycket
-spricker den. Fem banor: 21 · 30 · 24 med hinder · 36 genom multiplikation ·
-72 genom multiplikation med hinder.
+Snake, men masken får bara äta tal som för den mot måltalet. Äter den fel
+spricker den. Klarar du tre banor öppnas nästa värld.
+
+| Värld | Banor | Regeln |
+|---|---|---|
+| **1 Addition** | 21 · 30 · 45 | Summan får inte överstiga målet |
+| **2 Multiplikation** | 36 · 72 · 144 | Produkten måste förbli en **delare** av målet |
+| **3 Negativa tal** | 24 → 0 · 0 → −12 · −18 → 7 | Varje tal måste föra dig **närmare**, aldrig förbi |
+| **4 Ekvationer** | ax + b = c · x på båda sidor · parenteser | Lös ekvationen och **ät upp x** |
 
 - **Maskens längd är dess värde.** Äter den 7 växer den 7 segment, och varje tal
   lägger ett eget färgband i kroppen — bakåt längs masken ligger hela räkningen.
-- **I produktbanorna spräcker 5 masken fast 5 < 36**, eftersom 36 = 2²·3² inte
-  har någon femma i sig. Där sitter faktoriseringen.
+- **I produktbanorna spräcker en 5:a masken fast 5 < 36**, eftersom 36 = 2²·3²
+  inte har någon femma i sig. Där sitter faktoriseringen.
 - **Ingen markering av farliga brickor.** Att färga talen som skulle spräcka
-  masken vore att räkna åt spelaren. Faran ska synas genom att tänka.
+  masken vore att räkna åt spelaren. Faran ska synas genom att tänka. Dödstexten
+  säger däremot exakt varför: «18 + 9 > 21», «5 delar inte 36», «x är inte 7».
 
-**Den bärande invarianten — lösbarhet.** Det måste alltid finnas minst ett tal på
-planen som masken får äta. Utan den garantin kan spelaren hamna i ett läge där
-varje bricka spräcker henne, och då är spelet orättvist på ett sätt hon inte kan
-se. Provsviten spelar 6 000 rundor till slut, med tre olika strategier och bara
-fem brickor ute åt gången, och kontrollerar invarianten vid varje enskilt drag.
+### ⭐ Svängen ska kännas direkt
+
+Ett rutnätsspel flyttar masken en gång per stegperiod, så ett tryck mitt i
+perioden gjorde ingenting förrän upp till 180 ms senare. Nu tidigareläggs
+**steget**, med ett **golv i millisekunder** (`STEG_GOLV`) i stället för en andel
+av perioden — en andel gjorde sena tryck ögonblickliga men lät tidiga tryck vänta
+ut hela perioden. Mätt: **max 176 ms → max 52 ms**, konstant oavsett när man
+trycker, och två steg kan aldrig komma tätare än golvet.
+
+⚠ Riktningen läggs fortfarande i en **kö**. Att skriva den rakt på masken skulle
+låta två snabba tryck vända den 180° in i den egna kroppen mellan två steg.
+
+### ⭐ Två invarianter
+
+**Lösbarhet** — det måste alltid finnas minst ett tal på planen som masken får
+äta. Provsviten spelar 7 920 rundor till slut, med tre strategier och bara fem
+brickor ute åt gången, och kontrollerar invarianten vid varje enskilt drag.
+
+**Framkomlighet** — hindermönstren är **ritade, inte slumpade** (en bana man kan
+lära sig är en bana värd att spela om), och de bor i `matte.js` därför att de är
+geometri. Provet flodfyller varje bana från maskens start och kräver att **ingen
+fri ruta är avskuren** — annars kan en bricka hamna där masken aldrig kommer.
 
 ## Prov
 
-`node tests/talmasken.test.js` → 87 kontroller. Inget facit är författat — 7+5=12
+`node tests/talmasken.test.js` → 209 kontroller. Inget facit är författat — 7+5=12
 räknas fram — så allt verifieras maskinellt i stället för att granskas för hand.
 
-**Negativtestat i sju riktningar**, alla ger rött:
-kanAta släpper igenom överskott · produktregeln tappar delbarhetskravet ·
-lösbarhetsgrinden görs passiv · `ata` muterar tillståndet · en summa-bana saknar
-1:an bland valörerna · matte.js rör DOM · matte.js använder `Math.random`.
+Tre prov bär tyngden: **ekvationerna löses oberoende ur texten** (egen
+uttryckstolk, varje x prövas mot båda leden — så ett fel i formuleringen inte kan
+slinka igenom), **hindermönstren flodfylls**, och **dödlägesprovet** spelar tusentals
+rundor till slut. Ett fjärde är ett **regressionsprov**: avståndsregeln som bär
+negativa tal ersätte «summan får inte överstiga målet», och additionsvärlden måste
+bete sig exakt som förut — 6 723 jämförelser, 0 skillnader.
+
+**Negativtestat, alla ger rött (mätt på exit-kod):** avståndsregeln tappar «strikt
+närmare» · produktregeln tappar delbarhetskravet · ekvationsbygget byter tecken ·
+ett hindermönster murar in ett hörn · lösbarhetsgrinden görs passiv · `ata` muterar
+tillståndet · matte.js rör DOM eller använder `Math.random`.
 
 ## Testkroken
 
