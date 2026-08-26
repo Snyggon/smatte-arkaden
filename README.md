@@ -28,8 +28,11 @@ Regeln vaktas av provet självt (`tests/*.test.js` §0).
 
 ## Kör lokalt
 
+**Dubbelklicka `spela.bat`** — startar en lokal server och öppnar spelet.
+Fungerar även när GitHub Pages ligger nere.
+
 ```bash
-python -m http.server 8765      # från repo-roten
+python -m http.server 8765      # samma sak för hand, från repo-roten
 # → http://localhost:8765/spel/talmasken/
 node tests/talmasken.test.js    # matematiken, utan webbläsare
 ```
