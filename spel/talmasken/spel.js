@@ -432,6 +432,19 @@
     steg() {
       if (this.ko.length) this.riktning = this.ko.shift();
       this.tidigarelagt = false;
+
+      // ⭐⭐ Ligger det REDAN en sväng och väntar ska den inte behöva vänta ut
+      // hela nästa period. Den trycktes ju in medan den förra fortfarande
+      // gällde — spelaren har alltså redan bestämt sig.
+      //
+      // Utan det här fick den andra svängen i en snabb följd upp till 218 ms,
+      // mätt, medan den första fick 46. Det är precis vad man gör runt ett
+      // hörn, så det märktes först när banorna fick hinder att slalomma genom
+      // — felet satt i styrningen men avslöjades av banorna.
+      if (this.ko.length && this.stegtid > STEG_GOLV) {
+        this.tidigarelagt = true;
+        this.sedanSteg = this.stegtid - STEG_GOLV;   // nästa steg om STEG_GOLV ms
+      }
       const d = RIKTNINGAR[this.riktning];
       const huvud = this.kropp[0];
       const nytt = { x: huvud.x + d.x, y: huvud.y + d.y };
