@@ -74,6 +74,25 @@ spelaren.
   masken vore att räkna åt spelaren. Faran ska synas genom att tänka. Dödstexten
   säger däremot exakt varför: «18 + 9 > 21», «5 delar inte 36», «x är inte 7».
 
+### ⭐ Blint läge — räkna själv
+
+Tryck **`?`-knappen eller B** mellan två rundor. Målet står kvar, men **var du är
+döljs**: HUD:en visar «? av 21» och du måste addera i huvudet medan du styr.
+(Simons idé 2026-08-26.)
+
+- ⚠ **Kvittoraden döljs med.** Annars går det att räkna därifrån, och läget vore
+  bara ett synfel.
+- ⚠ **Går bara att växla MELLAN rundor.** Att tjuvkika mitt i hade gjort läget
+  meningslöst; att tvinga omstart hade varit ett straff för nyfikenhet.
+- **Sanningen kommer efteråt, aldrig under.** Dör du: «17 + 9 = 26, förbi 21» —
+  du får veta exakt var du var och hur fel du räknade. Klarar du: «KLARAD BLINT»
+  och hela räkningen «9 + 8 + 4 = 21» som belöning.
+- **Ekvationsvärlden är utesluten** (`blintMojligt`): där är «värdet» antalet lösta
+  ekvationer, och att dölja en räknare från 0 till 5 kräver ingen huvudräkning —
+  det gör bara HUD:en sämre. Nio av tolv banor går att spela blint.
+
+Bonus: det ger en anledning att spela om en bana man redan klarat.
+
 ### ⭐ Svängen ska kännas direkt
 
 Ett rutnätsspel flyttar masken en gång per stegperiod, så ett tryck mitt i
@@ -103,7 +122,7 @@ fri ruta är avskuren** — annars kan en bricka hamna där masken aldrig kommer
 
 ## Prov
 
-`node tests/talmasken.test.js` → 232 kontroller. Inget facit är författat — 7+5=12
+`node tests/talmasken.test.js` → 247 kontroller. Inget facit är författat — 7+5=12
 räknas fram — så allt verifieras maskinellt i stället för att granskas för hand.
 
 Tre prov bär tyngden: **ekvationerna löses oberoende ur texten** (egen

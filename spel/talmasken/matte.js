@@ -337,6 +337,17 @@
     return t.mal % t.varde === 0;
   }
 
+  /**
+   * ⭐ Går banan att spela BLINT — med det löpande värdet dolt?
+   *
+   * Bara där värdet är något man RÄKNAR fram. I ekvationsvärlden är «värdet»
+   * antalet lösta ekvationer, och att dölja en räknare från 0 till 5 skulle
+   * inte kräva någon huvudräkning alls — bara göra HUD:en sämre.
+   */
+  function blintMojligt(t) {
+    return t.regel === 'summa' || t.regel === 'produkt';
+  }
+
   // ── Lösbarhet ─────────────────────────────────────────────────────────────
   function finnsDrag(t, varden) { return varden.some((v) => kanAta(t, v)); }
 
@@ -460,7 +471,7 @@
   return {
     RUTOR, VARLDAR, BANOR, MONSTER,
     rng, nyBana, nyEkvation, aterstod, arKlar, kanAta, utfall, ata, nyttVarde,
-    tillvaxt, finnsDrag, atbaraValorer, malValorer, bevararMal, pastVag,
+    tillvaxt, finnsDrag, atbaraValorer, malValorer, bevararMal, pastVag, blintMojligt,
     sakraLosbarhet, nyaBrickor, ersattBricka,
     banGeometri, nabaraRutor
   };

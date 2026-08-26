@@ -498,6 +498,29 @@ check('tolken avvisar skräp', evalUttryck('3y + 1', 2) === null);
     [ekv.ekvation.svar, 1, 99].every((v) => M.bevararMal(ekv, v) === M.kanAta(ekv, v)));
 }
 
+// ── 11. BLINT LÄGE — var banorna går att spela med värdet dolt ──────────────
+// Simons idé 2026-08-26: «siffran som man ska få som resultat försvinner när
+// banan startar så att man måste räkna själv.» Målet står kvar, det LÖPANDE
+// värdet döljs. Själva döljandet är rendering och bor i spel.js — men VILKA
+// banor det är meningsfullt på är en egenskap hos regeln, och hör hit.
+{
+  check('exporterar blintMojligt', typeof M.blintMojligt === 'function');
+  M.BANOR.forEach((b, i) => {
+    const t = M.nyBana(i, M.rng(1));
+    const vantat = b.regel === 'summa' || b.regel === 'produkt';
+    check(`bana ${b.nr}: blint ${vantat ? 'går' : 'går inte'}`,
+      M.blintMojligt(t) === vantat, b.regel);
+  });
+  // ⚠ Ekvationsvärlden är utesluten med flit: «värdet» där är antalet lösta
+  //   ekvationer, och att dölja en räknare från 0 till 5 kräver ingen
+  //   huvudräkning — det gör bara HUD:en sämre.
+  check('ekvationsvärlden är utesluten',
+    M.BANOR.filter((b, i) => !M.blintMojligt(M.nyBana(i, M.rng(1))))
+      .every((b) => b.regel === 'ekvation'));
+  check('nio banor går att spela blint',
+    M.BANOR.filter((b, i) => M.blintMojligt(M.nyBana(i, M.rng(1)))).length === 9);
+}
+
 console.log('─'.repeat(60));
 console.log(`Talmasken — matematik: ${pass}/${pass + fail} godkända, ${fail} fel`);
 process.exit(fail ? 1 : 0);

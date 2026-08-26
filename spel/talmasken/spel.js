@@ -128,6 +128,8 @@
       this.kopplaInput();
       // Fortsätt där spelaren var — men aldrig förbi sista banan.
       const sparat = lasSparat();
+      this.blint = !!sparat.blint;
+      this.blindKnapp.setColor(this.blint ? '#F5A623' : '#4A4766');
       this.laddaBana(Math.min(sparat.hogstaBana || 0, M.BANOR.length - 1));
       // Testkrok: gör tillståndet läsbart från konsolen så spelet kan mätas i
       // webbläsaren i stället för gissas. Rör ingen spellogik.
@@ -168,6 +170,38 @@
         ljudPa = !ljudPa;
         this.ljudKnapp.setColor(ljudPa ? '#9A9CB5' : '#4A4766');
       });
+
+      // Blint läge — knapp för mobilen, tangenten B för tangentbordet.
+      this.blindKnapp = this.add.text(BREDD - 58, 18, '?', {
+        fontFamily: 'Nunito, Trebuchet MS, sans-serif', fontSize: '20px',
+        fontStyle: 'bold', color: '#4A4766'
+      }).setOrigin(1, 0).setDepth(7).setInteractive({ useHandCursor: true });
+      this.blindKnapp.on('pointerdown', (p, x, y, ev) => {
+        if (ev) ev.stopPropagation();
+        this.vaxlaBlint();
+      });
+    }
+
+    /** Spelas den HÄR banan blint just nu? */
+    blindNu() { return this.blint && M.blintMojligt(this.t); }
+
+    /**
+     * ⭐ Blint läge: målet står kvar, men var du ÄR döljs — du måste addera i
+     * huvudet medan du styr. Simons idé 2026-08-26.
+     *
+     * ⚠ Går bara att slå på MELLAN rundor. Att kunna tjuvkika mitt i en runda
+     *   hade gjort läget meningslöst; att tvinga fram omstart mitt i spelet
+     *   hade varit ett straff för nyfikenhet.
+     */
+    vaxlaBlint() {
+      if (this.lage === 'spelar') return;
+      this.blint = !this.blint;
+      try { const s = lasSparat(); s.blint = this.blint;
+            localStorage.setItem(LAGER, JSON.stringify(s)); } catch (e) { /* ok */ }
+      ton(this.blint ? 660 : 440, 0.09, 'triangle', 0.05);
+      this.blindKnapp.setColor(this.blint ? '#F5A623' : '#4A4766');
+      this.uppdateraHud();
+      if (this.lage === 'vantar') this.visaStartkort(M.BANOR[this.banaIndex]);
     }
 
     uppdateraHud() {
@@ -182,6 +216,16 @@
         this.txtVarde.setText(t.ekvation.text).setFontSize(46).setColor('#ECEDF5');
         this.txtMal.setText('').setPosition(28, 78);
         this.txtHoger.setText(t.varde + ' / ' + t.mal + ' lösta');
+      } else if (this.blindNu()) {
+        // ⭐ BLINT LÄGE: målet står kvar, men var du ÄR döljs. Du måste addera
+        //   i huvudet medan du styr.
+        // ⚠ Kvittoraden måste döljas med — annars går det att räkna därifrån,
+        //   och läget vore bara ett synfel.
+        this.txtVarde.setFontSize(56).setText('?').setColor('#F5A623');
+        this.txtMal.setPosition(28 + this.txtVarde.width + 14, 78);
+        this.txtMal.setText((t.regel === 'produkt' ? '× till ' : 'av ') +
+          (t.mal < 0 ? '−' + Math.abs(t.mal) : t.mal));
+        this.txtHoger.setText('BLINT');
       } else {
         // ⚠ Samma minustecken som brickorna: String(-4) ger bindestreck,
         //   brickorna ritar U+2212. Två olika streck för samma sak.
@@ -255,6 +299,7 @@
         else if (k === 'ArrowRight' || k === 'd' || k === 'D') styr('hoger');
         else if (k === ' ' || k === 'Enter') this.knapp();
         else if (k === 'r' || k === 'R') this.borjaOm();
+        else if (k === 'b' || k === 'B') this.vaxlaBlint();
         else return;
         e.preventDefault();
       });
@@ -380,7 +425,13 @@
           (b.start !== 0 ? '\nDu börjar på ' + b.start : '') +
           '\nÄter du för mycket spricker du';
       }
-      this.visaOverlay(etikett, stor, regel + '\n\nPILAR eller SWIPE', hex(b.varldFarg));
+      // ⭐ Läget måste vara UPPTÄCKBART — en tangent ingen nämner finns inte.
+      const gar = M.blintMojligt(this.t);
+      const blindRad = !gar ? ''
+        : this.blint ? '\n\n⭐ BLINT: du ser inte var du är — räkna själv'
+                     : '\n\n?  eller  B  — spela blint';
+      this.visaOverlay(etikett, stor, regel + '\n\nPILAR eller SWIPE' + blindRad,
+        hex(this.blindNu() ? 0xF5A623 : b.varldFarg));
     }
 
     starta() {
@@ -583,8 +634,11 @@
             'Härnäst: ' + nasta.varldNamn + '\n\nMELLANSLAG för att gå vidare',
             hex(nasta.varldFarg));
         } else {
-          this.visaOverlay('', 'BANA KLAR', rakning + '\n\nMELLANSLAG för nästa bana',
-            hex(b.varldFarg));
+          // ⚠ I blint läge är räkningen belöningen: nu får du se att du hade
+          //   rätt hela vägen.
+          this.visaOverlay(this.blindNu() ? 'KLARAD BLINT' : '', 'BANA KLAR',
+            rakning + '\n\nMELLANSLAG för nästa bana',
+            hex(this.blindNu() ? 0xF5A623 : b.varldFarg));
         }
       });
     }
