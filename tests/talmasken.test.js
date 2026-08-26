@@ -30,7 +30,11 @@
  * ett läsbart fel i stället för en stacktrace ur Node.
  *
  * NEGATIVTESTAT (sabotage → rött, mätt på exit-kod):
- *   avståndsregeln tappar «strikt närmare»   → §3 + §8
+ *   avståndsregeln tappar teckenkontrollen → §3
+ *   avståndet får öka                       → §3
+ *   ⚠ att byta < mot <= är INTE ett fel: lika belopp med samma tecken kräver
+ *     att talet är 0, vilket redan avvisats. Sabotaget passerade, och det var
+ *     påståendet som var fel — inte provet.
  *   produktregeln tappar delbarhetskravet    → §3
  *   ekvationsbygget byter tecken på b        → §5
  *   ett hindermönster murar in ett hörn      → §6

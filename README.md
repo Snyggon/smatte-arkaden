@@ -95,10 +95,17 @@ rundor till slut. Ett fjärde är ett **regressionsprov**: avståndsregeln som b
 negativa tal ersätte «summan får inte överstiga målet», och additionsvärlden måste
 bete sig exakt som förut — 6 723 jämförelser, 0 skillnader.
 
-**Negativtestat, alla ger rött (mätt på exit-kod):** avståndsregeln tappar «strikt
-närmare» · produktregeln tappar delbarhetskravet · ekvationsbygget byter tecken ·
-ett hindermönster murar in ett hörn · lösbarhetsgrinden görs passiv · `ata` muterar
-tillståndet · matte.js rör DOM eller använder `Math.random`.
+**Negativtestat, alla ger rött (mätt på exit-kod):** avståndsregeln tappar
+teckenkontrollen · avståndet får öka · produktregeln tappar delbarhetskravet ·
+ekvationsbygget byter tecken · ett hindermönster murar in ett hörn ·
+lösbarhetsgrinden görs passiv · `ata` muterar tillståndet · matte.js rör DOM eller
+använder `Math.random`.
+
+⚠ **Ett åttonde sabotage passerade — och det var påståendet som var fel, inte
+provet.** Att byta `Math.abs(efter) < Math.abs(fore)` mot `<=` ändrar ingenting:
+lika belopp med samma tecken kräver att talet är 0, vilket redan avvisats. Ett
+sabotage som inte är ett fel bevisar ingenting om grinden — samma familj som
+«en kontroll måste kunna misslyckas», sett från andra hållet.
 
 ## Testkroken
 
